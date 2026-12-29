@@ -1,0 +1,221 @@
+<div id="melodi_sync_hub-app" class="mod-spa container-fluid px-2 px-md-3 py-3">
+  <div class="ds-card p-3">
+    <div class="ds-skeleton-line mb-2" style="height: 28px; width: 40%;"></div>
+    <div class="ds-skeleton-line mb-2" style="height: 44px;"></div>
+    <div class="ds-skeleton-line" style="height: 44px;"></div>
+  </div>
+</div>
+
+<template id="tpl-melodi_sync_hub-root">
+  <div class="mod-spa-root">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
+      <div>
+        <h1 class="mod-title mb-1">{{ t('melodi_sync_hub.title', 'MELODI Sync Hub') }}</h1>
+        <p class="mod-subtitle mb-0">{{ t('melodi_sync_hub.description', 'Supervision des boutiques MELODI Edge, flux d\'événements et file d\'erreurs (DLQ).') }}</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2 w-100 w-md-auto">
+        <button type="button" class="ds-btn ds-btn-secondary" @click="refreshAll">
+          {{ t('melodi_sync_hub.refresh', 'Actualiser') }}
+        </button>
+        <button type="button" class="ds-btn ds-btn-primary" @click="openCreateNode">
+          {{ t('melodi_sync_hub.new_node', 'Nouvelle boutique Edge') }}
+        </button>
+      </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <div class="row g-3 mb-4">
+      <div class="col-12 col-sm-6 col-lg-3">
+        <div class="ds-card p-3 h-100">
+          <div class="small text-muted">{{ t('melodi_sync_hub.kpi_nodes', 'Boutiques enregistrées') }}</div>
+          <div class="fs-3 fw-bold mt-1">[[ stats.total_nodes ]]</div>
+        </div>
+      </div>
+      <div class="col-12 col-sm-6 col-lg-3">
+        <div class="ds-card p-3 h-100">
+          <div class="small text-muted">{{ t('melodi_sync_hub.kpi_online', 'Boutiques en ligne') }}</div>
+          <div class="fs-3 fw-bold mt-1 text-success">[[ stats.online_nodes ]]</div>
+        </div>
+      </div>
+      <div class="col-12 col-sm-6 col-lg-3">
+        <div class="ds-card p-3 h-100">
+          <div class="small text-muted">{{ t('melodi_sync_hub.kpi_events', 'Événements journalisés') }}</div>
+          <div class="fs-3 fw-bold mt-1">[[ stats.total_events ]]</div>
+        </div>
+      </div>
+      <div class="col-12 col-sm-6 col-lg-3">
+        <div class="ds-card p-3 h-100">
+          <div class="small text-muted">{{ t('melodi_sync_hub.kpi_dlq', 'Erreurs DLQ ouvertes') }}</div>
+          <div class="fs-3 fw-bold mt-1" :class="stats.open_dlq > 0 ? 'text-danger' : ''">[[ stats.open_dlq ]]</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bannière jeton d'appairage (affiché une seule fois) -->
+    <div v-if="generatedToken" class="ds-card p-3 mb-3 border border-success">
+      <div class="d-flex justify-content-between align-items-start gap-2">
+        <div>
+          <div class="fw-bold text-success mb-1">{{ t('melodi_sync_hub.token_banner_title', 'Jeton d\'appairage généré (affiché une seule fois)') }}</div>
+          <div class="small text-muted mb-2">{{ t('melodi_sync_hub.token_banner_hint', 'Copiez ce jeton et saisissez-le dans melodi_sync_agent sur le serveur local de la boutique.') }}</div>
+          <code class="d-inline-block p-2 bg-light rounded user-select-all">[[ generatedToken ]]</code>
+        </div>
+        <button type="button" class="ds-btn ds-btn-sm ds-btn-secondary" @click="generatedToken = ''">
+          {{ t('melodi_sync_hub.close', 'Fermer') }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Formulaire création boutique -->
+    <div v-if="showCreateForm" class="ds-card p-3 mb-3">
+      <h2 class="h6 fw-bold mb-3">{{ t('melodi_sync_hub.new_node', 'Nouvelle boutique Edge') }}</h2>
+      <form @submit.prevent="submitCreateNode">
+        <div class="row g-2">
+          <div class="col-12 col-md-4">
+            <label class="form-label small fw-semibold">{{ t('melodi_sync_hub.node_code', 'Code boutique') }}</label>
+            <input type="text" class="ds-input w-100" v-model="nodeForm.node_code" placeholder="BTQ-001" />
+          </div>
+          <div class="col-12 col-md-4">
+            <label class="form-label small fw-semibold">{{ t('melodi_sync_hub.node_name', 'Nom de la boutique') }} *</label>
+            <input type="text" class="ds-input w-100" v-model="nodeForm.name" required />
+          </div>
+          <div class="col-12 col-md-4">
+            <label class="form-label small fw-semibold">{{ t('melodi_sync_hub.branch_id', 'ID Succursale (optionnel)') }}</label>
+            <input type="text" class="ds-input w-100" v-model="nodeForm.branch_id" />
+          </div>
+        </div>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+          <button type="button" class="ds-btn ds-btn-secondary" @click="showCreateForm = false">{{ t('melodi_sync_hub.cancel', 'Annuler') }}</button>
+          <button type="submit" class="ds-btn ds-btn-primary" :disabled="saving">{{ t('melodi_sync_hub.create', 'Créer & générer le jeton') }}</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Onglets -->
+    <div class="d-flex flex-wrap gap-2 mb-3">
+      <button type="button" class="ds-btn" :class="activeTab === 'nodes' ? 'ds-btn-primary' : 'ds-btn-secondary'" @click="switchTab('nodes')">
+        {{ t('melodi_sync_hub.tab_nodes', 'Boutiques Edge') }}
+      </button>
+      <button type="button" class="ds-btn" :class="activeTab === 'events' ? 'ds-btn-primary' : 'ds-btn-secondary'" @click="switchTab('events')">
+        {{ t('melodi_sync_hub.tab_events', 'Journal d\'événements') }}
+      </button>
+      <button type="button" class="ds-btn" :class="activeTab === 'dlq' ? 'ds-btn-primary' : 'ds-btn-secondary'" @click="switchTab('dlq')">
+        {{ t('melodi_sync_hub.tab_dlq', 'File d\'erreurs (DLQ)') }} ([[ stats.open_dlq ]])
+      </button>
+    </div>
+
+    <!-- Vue Boutiques Edge -->
+    <div v-if="activeTab === 'nodes'" class="ds-card p-3">
+      <div class="row g-2 mb-3">
+        <div class="col-12 col-md-6">
+          <input type="search" class="ds-input w-100" v-model="search" @input="onSearchInput" placeholder="{{ t('melodi_sync_hub.search_placeholder', 'Rechercher une boutique par code ou nom...') }}" />
+        </div>
+      </div>
+      <div v-if="nodes.length === 0" class="text-center py-4 text-muted small">
+        {{ t('melodi_sync_hub.empty_nodes', 'Aucune boutique Edge enregistrée.') }}
+      </div>
+      <div v-else class="table-responsive">
+        <table class="ds-table w-100">
+          <thead>
+            <tr>
+              <th>{{ t('melodi_sync_hub.node_code', 'Code boutique') }}</th>
+              <th>{{ t('melodi_sync_hub.node_name', 'Nom de la boutique') }}</th>
+              <th>{{ t('melodi_sync_hub.status', 'Statut') }}</th>
+              <th>{{ t('melodi_sync_hub.cursors', 'Curseurs (Push / Pull)') }}</th>
+              <th>{{ t('melodi_sync_hub.last_seen', 'Dernière activité') }}</th>
+              <th class="text-end">{{ t('melodi_sync_hub.actions', 'Actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="node in nodes" :key="node.id">
+              <td><code>[[ node.node_code ]]</code></td>
+              <td class="fw-semibold">[[ node.name ]]</td>
+              <td>
+                <span class="ds-badge me-1" :class="node.is_online ? 'ds-badge-success' : 'ds-badge-secondary'">
+                  [[ node.is_online ? '{{ t('melodi_sync_hub.online', 'En ligne') }}' : '{{ t('melodi_sync_hub.offline', 'Hors ligne') }}' ]]
+                </span>
+                <span class="ds-badge ds-badge-info">[[ node.status ]]</span>
+              </td>
+              <td><code>[[ node.last_push_seq ]] / [[ node.last_pull_seq ]]</code></td>
+              <td class="small text-muted">[[ node.last_seen_at || '—' ]]</td>
+              <td class="text-end">
+                <div class="d-flex justify-content-end flex-wrap gap-1">
+                  <button type="button" class="ds-btn ds-btn-sm ds-btn-secondary" @click="rotateNodeToken(node)">{{ t('melodi_sync_hub.rotate_token', 'Nouveau jeton') }}</button>
+                  <button type="button" class="ds-btn ds-btn-sm ds-btn-secondary" @click="toggleNodeStatus(node)">
+                    [[ node.status === 'active' ? '{{ t('melodi_sync_hub.suspend', 'Suspendre') }}' : '{{ t('melodi_sync_hub.activate', 'Activer') }}' ]]
+                  </button>
+                  <button type="button" class="ds-btn ds-btn-sm ds-btn-danger" @click="removeNode(node)">{{ t('melodi_sync_hub.delete', 'Suppr.') }}</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <ds-pagination class="mt-3" :page="nodesPage" :per-page="perPage" :total="nodesTotal" @page-change="onNodesPageChange" @per-page-change="onPerPageChange"></ds-pagination>
+    </div>
+
+    <!-- Vue Journal d'événements -->
+    <div v-if="activeTab === 'events'" class="ds-card p-3">
+      <div v-if="events.length === 0" class="text-center py-4 text-muted small">
+        {{ t('melodi_sync_hub.empty_events', 'Aucun événement de synchronisation journalisé.') }}
+      </div>
+      <div v-else class="table-responsive">
+        <table class="ds-table w-100">
+          <thead>
+            <tr>
+              <th>{{ t('melodi_sync_hub.seq', 'Seq') }}</th>
+              <th>{{ t('melodi_sync_hub.topic', 'Topic') }}</th>
+              <th>{{ t('melodi_sync_hub.direction', 'Sens') }}</th>
+              <th>{{ t('melodi_sync_hub.entity', 'Entité') }}</th>
+              <th>{{ t('melodi_sync_hub.created_at', 'Date') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="ev in events" :key="ev.seq_id">
+              <td><code>#[[ ev.seq_id ]]</code></td>
+              <td><code>[[ ev.topic ]]</code></td>
+              <td><span class="ds-badge" :class="ev.direction === 'uplink' ? 'ds-badge-primary' : 'ds-badge-info'">[[ ev.direction ]]</span></td>
+              <td class="small">[[ ev.entity_type ]] <code>[[ ev.entity_id ]]</code></td>
+              <td class="small text-muted">[[ ev.created_at ]]</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <ds-pagination class="mt-3" :page="eventsPage" :per-page="perPage" :total="eventsTotal" @page-change="onEventsPageChange" @per-page-change="onPerPageChange"></ds-pagination>
+    </div>
+
+    <!-- Vue DLQ -->
+    <div v-if="activeTab === 'dlq'" class="ds-card p-3">
+      <div v-if="dlqItems.length === 0" class="text-center py-4 text-muted small">
+        {{ t('melodi_sync_hub.empty_dlq', 'Aucune erreur dans la file DLQ.') }}
+      </div>
+      <div v-else class="table-responsive">
+        <table class="ds-table w-100">
+          <thead>
+            <tr>
+              <th>{{ t('melodi_sync_hub.topic', 'Topic') }}</th>
+              <th>{{ t('melodi_sync_hub.error', 'Erreur') }}</th>
+              <th>{{ t('melodi_sync_hub.attempts', 'Tentatives') }}</th>
+              <th>{{ t('melodi_sync_hub.status', 'Statut') }}</th>
+              <th class="text-end">{{ t('melodi_sync_hub.actions', 'Actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="entry in dlqItems" :key="entry.id">
+              <td><code>[[ entry.topic ]]</code></td>
+              <td class="small text-danger">[[ entry.error_message ]]</td>
+              <td>[[ entry.attempts ]]</td>
+              <td><span class="ds-badge" :class="entry.status === 'open' ? 'ds-badge-danger' : 'ds-badge-success'">[[ entry.status ]]</span></td>
+              <td class="text-end">
+                <div class="d-flex justify-content-end gap-1" v-if="entry.status === 'open'">
+                  <button type="button" class="ds-btn ds-btn-sm ds-btn-primary" @click="retryDlq(entry)">{{ t('melodi_sync_hub.retry', 'Rejouer') }}</button>
+                  <button type="button" class="ds-btn ds-btn-sm ds-btn-secondary" @click="resolveDlq(entry)">{{ t('melodi_sync_hub.resolve', 'Résoudre') }}</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <ds-pagination class="mt-3" :page="dlqPage" :per-page="perPage" :total="dlqTotal" @page-change="onDlqPageChange" @per-page-change="onPerPageChange"></ds-pagination>
+    </div>
+  </div>
+</template>

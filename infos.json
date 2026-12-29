@@ -1,0 +1,16 @@
+{
+  "name": "melodi_sync_hub",
+  "title": "MELODI Sync Hub",
+  "version": "1.0.0",
+  "description": "Broker central de synchronisation multi-boutiques (Event Log, curseurs, DLQ et snapshots) pour MELODI Edge.",
+  "author": "MELODI",
+  "category": "infrastructure",
+  "icon": "hub",
+  "runtime_targets": [
+    "central"
+  ],
+  "depends": [
+    "base"
+  ],
+  "depends_python": []
+}
